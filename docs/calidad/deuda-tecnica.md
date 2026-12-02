@@ -9,8 +9,8 @@ Primera auditoría. Junta la deuda registrada en `specs/*/research.md` (001, 002
 un id estable `DEU-NN`: las auditorías siguientes lo conservan y anotan la resolución en lugar de
 borrarlo.
 
-**Resumen:** 15 puntos vigentes (1 P0, 5 P1, 5 P2 y 4 P3), 21 resueltos y 10 obsoletos o aceptados
-por el owner. No hay ningún `TODO`, `FIXME`, `HACK` ni `XXX` en `backend/src`, `frontend/src`,
+**Resumen:** 8 puntos vigentes (1 P0, 5 P1, 1 P2 y 1 P3), 28 resueltos y 10 obsoletos o aceptados
+por el owner. Se resolvieron DEU-07, DEU-08, DEU-10, DEU-11, DEU-12, DEU-13 y DEU-14 (ver la sección 3). No hay ningún `TODO`, `FIXME`, `HACK` ni `XXX` en `backend/src`, `frontend/src`,
 `e2e/`, `scripts/` ni `.github/`. Hay dos hallazgos nuevos de esta auditoría (DEU-04 y DEU-08).
 
 ## 1. Deuda vigente, priorizada
@@ -26,14 +26,7 @@ Puntaje = 3·max(I,S) + min(I,S) + 2·P + R + B − (E − 1).
 | DEU-04 | **P1** | 13 | 2 | 1 | 3 | 1 | 0 | 0 | Código | El resumen de la pestaña Noche muestra «0 min» de promedio por noche cuando no hay noches: `/api/stats` devuelve `avg_sleep_min: 0` y `avg_nap_min: 0` sin observaciones. Incumple «"Sin dato" no es 0» (principio VIII). Hallazgo nuevo | `routes/stats.js:30`; 001 US4-5 |
 | DEU-05 | **P1** | 13 | 3 | 0 | 1 | 2 | 3 | 0 | Configuración | GitHub desactiva los workflows programados de un repo público tras 60 días sin actividad: `Backup` y `Salud de producción` dejarían de correr y el aviso de fallo tampoco correría. Solo está documentado | 002 R-02; runbook «Problemas frecuentes» |
 | DEU-06 | **P1** (piso III) | 9 | 2 | 0 | 1 | 1 | 1 | 0 | Código | `wake_time` (noches y `POST /api/sleep/wake`) y `start_time`/`end_time` de siestas aceptan cualquier cadena que entienda `Date.parse` (p. ej. `Sep 7 2026`), y se guardan sin desfase. Incumple «las horas se guardan en ISO 8601 con offset» (principio III) | 001 y 003 DT-24; `util.js:8`, `routes/sleep.js:26` y `:81`, `routes/naps.js:10` |
-| DEU-07 | P2 | 10 | 1 | 1 | 3 | 1 | 0 | 0 | Código | La fuente se carga desde Google Fonts: cada visita avisa a un tercero (IP y agente) y sin red no hay fuente. La CSP lo permite a propósito | 001 DT-20; `frontend/src/index.html:10-12`; `auth/middleware.js:44-45` |
-| DEU-08 | P2 | 9 | 1 | 0 | 3 | 1 | 0 | 0 | Configuración | Los avisos de fallo comentan lo mismo en cada corrida: `backup.yml` una vez por día y `health.yml` cada 30 minutos mientras producción no responde. El ruido esconde un fallo con otra causa. Hallazgo nuevo | #80; `backup.yml` y `health.yml`, jobs `avisar-fallo` |
 | DEU-09 | P2 | 9 | 2 | 0 | 2 | 3 | 1 | 0 | Código (requiere decisión) | Se aceptan noches y siestas solapadas y horas futuras; el dashboard suma todas, así que un error de carga infla el sueño del día | 001 DT-05 |
-| DEU-10 | P2 | 8 | 2 | 0 | 1 | 2 | 1 | 0 | Código | Cambiar el tipo de una métrica con valores no revalida los valores guardados (`PUT /api/metrics/:id` acepta `type` nuevo) | 001 DT-07; `routes/metrics.js:59-62` |
-| DEU-11 | P2 | 8 | 1 | 0 | 3 | 2 | 0 | 0 | Código | Las confirmaciones de borrado usan `confirm()` nativo: poco accesible y difícil de probar | 001 DT-13; `metrics.component.ts:139`, `naps.component.ts:89`, `night.component.ts:322` |
-| DEU-12 | P3 | 5 | 1 | 0 | 1 | 1 | 0 | 0 | Código | Una escala de más de 11 valores se trunca en la UI sin aviso; el backend no limita el rango | 001 DT-09; `metrics.component.ts:90` |
-| DEU-13 | P3 | 4 | 1 | 0 | 1 | 2 | 0 | 0 | Código | Reordenar métricas manda un `PUT` por métrica, sin transacción: si uno falla, el orden queda a medias | 001 DT-06; `metrics.component.ts:143-155` |
-| DEU-14 | P3 | 4 | 1 | 0 | 1 | 2 | 0 | 0 | Código | `/api/stats` (resumen de 14 días de Noche) guarda solo la última `bedtime`/`wake_time` de cada fecha: con dos noches en un día, la hora media ignora una. El dashboard ya está bien desde 005 | 001/003 DT-23, 005; `routes/stats.js:16-20` |
 | DEU-15 | P3 | 3 | 1 | 0 | 1 | 3 | 0 | 0 | Código (requiere decisión) | La lista muestra las horas en la zona del dispositivo (`fmtTime`) y el resumen en la hora registrada (offset del ISO): difieren si la persona cambia de zona | 001 DT-10; `core/time.ts:35` |
 
 Reglas de piso aplicadas: DEU-01 también cumple la regla 2 (pérdida irreversible sin red, fallo en
@@ -132,12 +125,19 @@ Rama `fix/deu-06-iso-con-desfase`.
 | 001 DT-19 `subscribe: Function` y `any` | Resuelto | `metrics.component.ts` usa `Observable<unknown>` y `HttpErrorResponse`; sin `any` en `frontend/src` |
 | 001 DT-21 Media circular devolvía 1440 | Resuelto | 003: `% 1440` en `circularAvg` (`util.js`) |
 | 001 DT-22 `formDuration` no se recalculaba | Resuelto | 001 |
-| 001/003/005 DT-23 en el dashboard | Resuelto en parte | 005: `GET /api/dashboard` suma todas las noches; lo que queda es DEU-14 |
+| 001/003/005 DT-23 en el dashboard | Resuelto | 005: `GET /api/dashboard` suma todas las noches; `/api/stats` lo resolvió DEU-14 (#105) |
 | 002 R-05 Arranque en frío | Resuelto | 013: `min_machines_running = 1` en `fly.toml` |
 | 004 Filtrado por usuario y suite de aislamiento | Resuelto | 008: capa `repo/` con `userId`, `isolation.test.js` y `schema-isolation.test.js` |
 | 008 Contraer `DEFAULT 1` en `user_id` | Resuelto | 005: migración `006_contraer_user_id.js` |
 | Runbook fase 2, punto 3: aviso ante fallo del respaldo | Resuelto | #76: job `avisar-fallo` en `backup.yml` |
 | Runbook fase 2, punto 4: límite de intentos en `/api/admin/backup` | Resuelto | #77 |
+| DEU-07 Fuente desde Google Fonts | Resuelto | 014: #95 y #99 (la fuente se sirve desde el propio origen y la CSP ya no permite Google Fonts) |
+| DEU-08 Avisos de fallo repetidos en cada corrida | Resuelto | #108: `avisar-fallo` de `backup.yml` y `health.yml` solo comenta cuando cambia el paso que falla |
+| DEU-10 Cambio de tipo de una métrica sin revalidar sus valores | Resuelto | #104: `PUT /api/metrics/:id` responde 409 si algún valor guardado no es válido con el tipo nuevo |
+| DEU-11 Confirmaciones de borrado con `confirm()` | Resuelto | #96: diálogo de confirmación propio |
+| DEU-12 Escala de más de 11 valores truncada sin aviso | Resuelto | #107: el servidor limita la escala a 11 valores y el formulario avisa en el campo Máximo |
+| DEU-13 Reordenar métricas sin transacción | Resuelto | #106: `PUT /api/metrics/order` atómico, usado por `metrics.component.ts` |
+| DEU-14 Hora media de `/api/stats` con una sola noche por fecha | Resuelto | #105: la media considera todas las noches de cada fecha |
 
 ## 4. Obsoletos o aceptados por el owner
 
