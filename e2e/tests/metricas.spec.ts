@@ -255,11 +255,13 @@ test.describe('Métricas (US5)', () => {
     await page.getByLabel('Mínimo', { exact: true }).fill('0');
     await page.getByLabel('Máximo', { exact: true }).fill('20');
     await page.getByRole('button', { name: 'Crear métrica' }).click();
-    await expect(page.getByLabel('Máximo', { exact: true })).toBeFocused();
-    await expect(page.getByLabel('Máximo', { exact: true })).toHaveAccessibleDescription(/hasta 11 valores/);
+    // Con el aviso, el mensaje queda dentro de la etiqueta: se busca sin nombre exacto
+    const max = page.getByLabel('Máximo');
+    await expect(max).toBeFocused();
+    await expect(max).toHaveAccessibleDescription(/hasta 11 valores/);
     expect((await api.metrics()).map((m) => m.name)).not.toContain('Dolor');
 
-    await page.getByLabel('Máximo', { exact: true }).fill('10');
+    await max.fill('10');
     await page.getByRole('button', { name: 'Crear métrica' }).click();
     await expect(card(page, 'Dolor').getByRole('radio')).toHaveText(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
   });
