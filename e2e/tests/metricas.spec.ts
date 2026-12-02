@@ -248,11 +248,19 @@ test.describe('Métricas (US5)', () => {
     expect(await api.entries(TODAY, TODAY)).toEqual([]);
   });
 
-  test('Borde · una escala con más de 11 valores posibles muestra solo los 11 primeros botones', async ({ page }) => {
-    await createMetric(page, 'Dolor', /^Escala/, async () => {
-      await page.getByLabel('Mínimo', { exact: true }).fill('0');
-      await page.getByLabel('Máximo', { exact: true }).fill('20');
-    });
+  test('Borde · una escala con más de 11 valores posibles se rechaza con un aviso en el campo (DEU-12)', async ({ page, api }) => {
+    await page.getByRole('button', { name: 'Nueva métrica' }).click();
+    await page.getByLabel('Nombre').fill('Dolor');
+    await page.getByRole('button', { name: /^Escala/ }).click();
+    await page.getByLabel('Mínimo', { exact: true }).fill('0');
+    await page.getByLabel('Máximo', { exact: true }).fill('20');
+    await page.getByRole('button', { name: 'Crear métrica' }).click();
+    await expect(page.getByLabel('Máximo', { exact: true })).toBeFocused();
+    await expect(page.getByLabel('Máximo', { exact: true })).toHaveAccessibleDescription(/hasta 11 valores/);
+    expect((await api.metrics()).map((m) => m.name)).not.toContain('Dolor');
+
+    await page.getByLabel('Máximo', { exact: true }).fill('10');
+    await page.getByRole('button', { name: 'Crear métrica' }).click();
     await expect(card(page, 'Dolor').getByRole('radio')).toHaveText(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
   });
 });

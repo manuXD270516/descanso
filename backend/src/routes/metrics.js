@@ -5,8 +5,10 @@ const { isDate, parseRange, HttpError } = require('../util');
 
 const r = Router();
 const TYPES = ['number', 'scale', 'boolean', 'text'];
+// La pantalla pinta una escala como botones y muestra hasta 11 (p. ej. 0 a 10): el límite es el mismo (DEU-12)
+const MAX_SCALE_VALUES = 11;
 
-function validateMetric(body) {
+function validateMetric(body, existing) {
   const name = String(body.name || '').trim();
   if (!name) throw new HttpError(400, 'El nombre es obligatorio');
   if (!TYPES.includes(body.type)) throw new HttpError(400, `type debe ser uno de: ${TYPES.join(', ')}`);
@@ -15,6 +17,11 @@ function validateMetric(body) {
   const max = num(body.max_value);
   if (body.type === 'scale' && (min === null || max === null || min >= max)) {
     throw new HttpError(400, 'Una escala necesita mínimo y máximo (mínimo < máximo)');
+  }
+  // Una escala guardada antes del límite sigue editable (archivar, renombrar) mientras no cambie su rango
+  const sameRange = existing && existing.type === 'scale' && existing.min_value === min && existing.max_value === max;
+  if (body.type === 'scale' && max - min + 1 > MAX_SCALE_VALUES && !sameRange) {
+    throw new HttpError(400, `Una escala admite hasta ${MAX_SCALE_VALUES} valores (por ejemplo, de 0 a 10)`);
   }
   return {
     name: name.slice(0, 60),
@@ -59,7 +66,7 @@ r.post('/', (req, res) => {
 r.put('/:id', (req, res) => {
   const existing = metrics.get(req.user.id, req.params.id);
   if (!existing) throw new HttpError(404, 'Métrica no encontrada');
-  res.json(metrics.update(req.user.id, existing.id, validateMetric({ ...existing, ...req.body })));
+  res.json(metrics.update(req.user.id, existing.id, validateMetric({ ...existing, ...req.body }, existing)));
 });
 
 r.delete('/:id', (req, res) => {

@@ -150,6 +150,33 @@ describe('MetricsComponent', () => {
     load([metric({ id: 2, name: 'Energía', sort_order: 0 }), metric({ id: 1, sort_order: 1 })]);
   });
 
+  it('una escala de más de 11 valores no se envía y avisa en el campo Máximo (DEU-12)', async () => {
+    load([]);
+    button('Nueva métrica').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const comp = fixture.componentInstance;
+    comp.patch('name', 'Ánimo');
+    comp.patch('min_value', 1);
+    comp.patch('max_value', 20);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    button('Crear métrica').click();
+    fixture.detectChanges();
+    const max = el.querySelector('input[name="maxValue"]') as HTMLInputElement;
+    expect(max.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(max);
+    expect(el.querySelector('.field-error')!.textContent).toContain('hasta 11 valores');
+    http.expectNone((r) => r.method === 'POST');
+    // 0 a 10 son 11 valores: se envía
+    comp.patch('min_value', 0);
+    comp.patch('max_value', 10);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    button('Crear métrica').click();
+    http.expectOne((r) => r.method === 'POST' && r.url === '/api/metrics');
+  });
+
   it('"Crear métrica" sin nombre no envía y marca el campo; con nombre sí (US5-2, FR-021)', async () => {
     load([]);
     button('Nueva métrica').click();

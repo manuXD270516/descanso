@@ -104,7 +104,7 @@
           <label class="field"><span>Mínimo{{ form().type === 'number' ? ' (opcional)' : '' }}</span>
             <input type="number" [ngModel]="form().min_value" (ngModelChange)="patch('min_value', $event === '' ? null : +$event)"></label>
           <label class="field"><span>Máximo{{ form().type === 'number' ? ' (opcional)' : '' }}</span>
-            <input type="number" [ngModel]="form().max_value" (ngModelChange)="patch('max_value', $event === '' ? null : +$event)"></label>
+            <input type="number" name="maxValue" [ngModel]="form().max_value" (ngModelChange)="patch('max_value', $event === '' ? null : +$event)"></label>
           <label class="field"><span>Unidad</span>
             <input type="text" [ngModel]="form().unit" (ngModelChange)="patch('unit', $event)" placeholder="mg, tazas, km" maxlength="20"></label>
         </div>
