@@ -50,7 +50,8 @@ jobs:
           echo "::error::$URL no responde bien tras 2 intentos. Último resultado: $ultimo"
           exit 1
 
-  # Un issue abierto por racha de fallos: si ya hay uno abierto, se comenta en él en lugar de abrir otro.
+  # Un issue abierto por racha de fallos: si ya hay uno abierto, solo se comenta cuando cambia el paso
+  # que falla (DEU-08); mientras producción siga caída por lo mismo, no se agregan comentarios cada 30 minutos.
   avisar-fallo:
     needs: chequear
     if: failure()
@@ -58,29 +59,43 @@ jobs:
     timeout-minutes: 5
     permissions:
       issues: write
+      actions: read # para leer qué paso falló (gh run view)
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.run_id }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       URL_ENTRADA: ${{ inputs.url }}
       TITULO: 'Producción no responde'
+      JOB: chequear
     steps:
-      - name: Abrir o comentar el issue
+      - name: Abrir el issue o comentar si cambió el paso que falla
         run: |
           set -euo pipefail
           URL="${URL_ENTRADA:-https://descanso-sleep.fly.dev}"
-          cuerpo="El chequeo de \`/api/health\` falló el $(date -u +%Y-%m-%d) a las $(date -u +%H:%M) UTC.
+          paso=$(gh run view "$RUN_ID" --json jobs \
+            --jq "[.jobs[] | select(.name == \"$JOB\") | .steps[] | select(.conclusion == \"failure\") | .name] | .[0] // \"desconocido\"")
+          marca="<!-- paso-fallido: $paso -->"
+          cuerpo="El chequeo de \`/api/health\` falló el $(date -u +%Y-%m-%d) a las $(date -u +%H:%M) UTC en el paso «$paso».
 
           - URL chequeada: $URL
           - Run: $RUN_URL
 
-          Las causas frecuentes y los pasos a seguir están en docs/despliegue/RUNBOOK-DESPLIEGUE.md, secciones «Problemas frecuentes» y «Volver atrás». Se cierra solo cuando el chequeo vuelva a salir en verde."
+          Las causas frecuentes y los pasos a seguir están en docs/despliegue/RUNBOOK-DESPLIEGUE.md, secciones «Problemas frecuentes» y «Volver atrás». Se cierra solo cuando el chequeo vuelva a salir en verde.
+          $marca"
           abierto=$(gh issue list --state open --search "in:title \"$TITULO\"" --json number,title \
             --jq "map(select(.title == \"$TITULO\")) | .[0].number // empty")
-          if [[ -n "$abierto" ]]; then
-            gh issue comment "$abierto" --body "$cuerpo"
-          else
+          if [[ -z "$abierto" ]]; then
             gh issue create --title "$TITULO" --body "$cuerpo"
+            exit 0
+          fi
+          # Paso del último aviso: el del último comentario o, si no hay, el del cuerpo del issue
+          ultimo=$(gh issue view "$abierto" --json body,comments \
+            --jq '(.comments | last | .body) // .body' | grep -o '<!-- paso-fallido: .* -->' | tail -n 1 || true)
+          if [[ "$ultimo" == "$marca" ]]; then
+            echo "El paso «$paso» ya estaba avisado en el issue #$abierto: no se comenta de nuevo."
+          else
+            gh issue comment "$abierto" --body "$cuerpo"
           fi
 
   # Si había un issue abierto y producción volvió a responder, se avisa y se cierra.
