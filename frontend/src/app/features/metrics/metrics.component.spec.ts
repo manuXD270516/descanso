@@ -138,16 +138,23 @@ describe('MetricsComponent', () => {
     load([metric({})]);
   });
 
-  it('bajar la primera métrica reescribe sort_order de todas las activas (US5-6, FR-020)', () => {
+  it('bajar la primera métrica manda un solo pedido de orden con las activas (US5-6, FR-020, DEU-13)', () => {
     load([metric({ id: 1, sort_order: 0 }), metric({ id: 2, name: 'Energía', sort_order: 1 })]);
     (el.querySelectorAll('button[aria-label="Bajar"]')[0] as HTMLButtonElement).click();
-    const r2 = http.expectOne('/api/metrics/2');
-    const r1 = http.expectOne('/api/metrics/1');
-    expect(r2.request.body).toEqual({ sort_order: 0 });
-    expect(r1.request.body).toEqual({ sort_order: 1 });
-    r2.flush({});
-    r1.flush({});
+    const r = http.expectOne('/api/metrics/order');
+    expect(r.request.method).toBe('PUT');
+    expect(r.request.body).toEqual({ ids: [2, 1] });
+    r.flush([]);
     load([metric({ id: 2, name: 'Energía', sort_order: 0 }), metric({ id: 1, sort_order: 1 })]);
+  });
+
+  it('si el pedido de orden falla, muestra el error y no recarga (DEU-13)', () => {
+    load([metric({ id: 1, sort_order: 0 }), metric({ id: 2, name: 'Energía', sort_order: 1 })]);
+    (el.querySelectorAll('button[aria-label="Bajar"]')[0] as HTMLButtonElement).click();
+    http.expectOne('/api/metrics/order').flush({ error: 'Métrica no encontrada' }, { status: 404, statusText: 'Not Found' });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.error()).toBe('Métrica no encontrada');
+    expect(fixture.componentInstance.busy()).toBeFalse();
   });
 
   it('"Crear métrica" sin nombre no envía y marca el campo; con nombre sí (US5-2, FR-021)', async () => {

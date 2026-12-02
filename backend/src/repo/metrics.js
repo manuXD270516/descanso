@@ -29,6 +29,31 @@ function update(userId, id, m) {
   return info.changes ? get(userId, id) : undefined;
 }
 
+/**
+ * Reordena de forma atómica: la posición de cada id en `ids` pasa a ser su sort_order (DEU-13).
+ * Devuelve false, sin cambiar nada, si algún id no es una métrica de este usuario.
+ */
+const reorder = db.transaction((userId, ids) => {
+  const uid = requireUser(userId);
+  const set = db.prepare('UPDATE metrics SET sort_order = ? WHERE user_id = ? AND id = ?');
+  for (const [i, id] of ids.entries()) {
+    if (!set.run(i, uid, id).changes) throw new ReorderNotFound();
+  }
+  return true;
+});
+
+class ReorderNotFound extends Error {}
+
+/** Envoltorio: convierte el id ajeno o inexistente en `false` (la transacción ya deshizo todo). */
+function reorderAll(userId, ids) {
+  try {
+    return reorder(userId, ids);
+  } catch (e) {
+    if (e instanceof ReorderNotFound) return false;
+    throw e;
+  }
+}
+
 const remove = (userId, id) => db.prepare('DELETE FROM metrics WHERE user_id = ? AND id = ?').run(requireUser(userId), id).changes;
 
 /** Las 3 métricas iniciales de un usuario nuevo (antes eran globales, en la migración 001). */
@@ -37,4 +62,4 @@ function seedDefaults(userId) {
   for (const m of DEFAULTS) insert.run(requireUser(userId), ...m);
 }
 
-module.exports = { list, get, create, update, remove, seedDefaults };
+module.exports = { list, get, create, update, reorder: reorderAll, remove, seedDefaults };

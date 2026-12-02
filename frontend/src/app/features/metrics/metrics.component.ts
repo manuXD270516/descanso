@@ -200,12 +200,8 @@ export class MetricsComponent implements OnInit {
     const j = i + dir;
     if (j < 0 || j >= list.length) return;
     [list[i], list[j]] = [list[j], list[i]];
-    this.busy.set(true);
-    let pending = list.length;
-    list.forEach((x, idx) => this.api.updateMetric(x.id, { sort_order: idx }).subscribe({
-      next: () => { if (--pending === 0) { this.busy.set(false); this.reload(); } },
-      error: (e) => { this.busy.set(false); this.fail(e); },
-    }));
+    // Un solo pedido atómico: si falla, el orden anterior queda intacto
+    this.run(this.api.reorderMetrics(list.map((x) => x.id)));
   }
 
   private run(obs: Observable<unknown>, after?: () => void) {
