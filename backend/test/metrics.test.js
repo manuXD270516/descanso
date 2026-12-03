@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { api, otherApi } = require('./helpers');
+const { api, db, otherApi } = require('./helpers');
 
 // Los tests de este archivo comparten la tabla de métricas y se ejecutan en orden.
 
@@ -80,6 +80,26 @@ test('sort_order persiste y define el orden (US5-6, FR-020)', async () => {
   }
   const after = (await api.get('/api/metrics').expect(200)).body;
   assert.deepEqual(after.map((m) => m.id), reversed.map((m) => m.id));
+});
+
+test('una escala admite hasta 11 valores; más → 400 al crear y al editar (DEU-12)', async () => {
+  const msg = 'Una escala admite hasta 11 valores (por ejemplo, de 0 a 10)';
+  const { body: ok } = await api.post('/api/metrics').send({ name: 'Diez', type: 'scale', min_value: 0, max_value: 10 }).expect(201);
+  assert.equal(ok.max_value, 10);
+  let res = await api.post('/api/metrics').send({ name: 'Doce', type: 'scale', min_value: 0, max_value: 11 }).expect(400);
+  assert.equal(res.body.error, msg);
+  res = await api.put(`/api/metrics/${ok.id}`).send({ min_value: 1, max_value: 20 }).expect(400);
+  assert.equal(res.body.error, msg);
+  // Un número no tiene ese límite
+  await api.post('/api/metrics').send({ name: 'Pasos grandes', type: 'number', min_value: 0, max_value: 50000 }).expect(201);
+});
+
+test('una escala guardada antes del límite se puede archivar y renombrar sin cambiar su rango (DEU-12)', async () => {
+  const id = Number(db.prepare("INSERT INTO metrics (user_id, name, type, min_value, max_value) VALUES (1, 'Heredada', 'scale', 1, 20)").run().lastInsertRowid);
+  await api.put(`/api/metrics/${id}`).send({ archived: 1 }).expect(200);
+  await api.put(`/api/metrics/${id}`).send({ name: 'Heredada 2', min_value: 1, max_value: 20 }).expect(200);
+  await api.put(`/api/metrics/${id}`).send({ max_value: 30 }).expect(400);
+  await api.put(`/api/metrics/${id}`).send({ max_value: 8 }).expect(200);
 });
 
 test('PUT /order reordena de una vez: sort_order = posición (DEU-13)', async () => {

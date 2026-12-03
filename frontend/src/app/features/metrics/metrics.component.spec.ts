@@ -148,6 +148,65 @@ describe('MetricsComponent', () => {
     load([metric({ id: 2, name: 'Energía', sort_order: 0 }), metric({ id: 1, sort_order: 1 })]);
   });
 
+  it('una escala de más de 11 valores no se envía y avisa en el campo Máximo (DEU-12)', async () => {
+    load([]);
+    button('Nueva métrica').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const comp = fixture.componentInstance;
+    comp.patch('name', 'Ánimo');
+    comp.patch('min_value', 1);
+    comp.patch('max_value', 20);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    button('Crear métrica').click();
+    fixture.detectChanges();
+    const max = el.querySelector('input[name="maxValue"]') as HTMLInputElement;
+    expect(max.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(max);
+    expect(el.querySelector('.field-error')!.textContent).toContain('hasta 11 valores');
+    http.expectNone((r) => r.method === 'POST');
+    // 0 a 10 son 11 valores: se envía
+    comp.patch('min_value', 0);
+    comp.patch('max_value', 10);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    button('Crear métrica').click();
+    http.expectOne((r) => r.method === 'POST' && r.url === '/api/metrics');
+  });
+
+  it('una escala guardada de 0 a 20 se renombra sin tope: envía el PUT (DEU-12)', async () => {
+    const vieja = metric({ id: 7, name: 'Heredada', min_value: 0, max_value: 20 });
+    load([vieja]);
+    const comp = fixture.componentInstance;
+    comp.editMetric(vieja);
+    comp.patch('name', 'Heredada 2');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    button('Guardar cambios').click();
+    fixture.detectChanges();
+    const r = http.expectOne((x) => x.method === 'PUT' && x.url === '/api/metrics/7');
+    expect(r.request.body.name).toBe('Heredada 2');
+    expect(el.querySelector('.field-error')).toBeNull();
+    r.flush(metric({ ...vieja, name: 'Heredada 2' }));
+    http.expectOne((x) => x.url === '/api/metrics' && x.method === 'GET').flush([]);
+    http.expectOne((x) => x.url === '/api/metrics/entries').flush([]);
+  });
+
+  it('cambiar el rango de una escala guardada a otro de más de 11 valores avisa y no envía (DEU-12)', async () => {
+    const vieja = metric({ id: 7, name: 'Heredada', min_value: 0, max_value: 20 });
+    load([vieja]);
+    const comp = fixture.componentInstance;
+    comp.editMetric(vieja);
+    comp.patch('max_value', 30);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    button('Guardar cambios').click();
+    fixture.detectChanges();
+    expect(el.querySelector('.field-error')!.textContent).toContain('hasta 11 valores');
+    http.expectNone((x) => x.method === 'PUT');
+  });
+
   it('si el pedido de orden falla, muestra el error y no recarga (DEU-13)', () => {
     load([metric({ id: 1, sort_order: 0 }), metric({ id: 2, name: 'Energía', sort_order: 1 })]);
     (el.querySelectorAll('button[aria-label="Bajar"]')[0] as HTMLButtonElement).click();

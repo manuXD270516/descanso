@@ -8,6 +8,8 @@ import { ConfirmService } from '../../shared/confirm/confirm.service';
 import { FieldErrorDirective } from '../../shared/forms/field-error.directive';
 
 const HISTORY_DAYS = 7;
+/** Valores que caben en la fila de botones de una escala; el servidor aplica el mismo límite. */
+export const MAX_SCALE_VALUES = 11;
 
 interface MetricForm {
   id: number | null;
@@ -135,7 +137,7 @@ export class MetricsComponent implements OnInit {
   scaleValues(m: Metric): number[] {
     const min = m.min_value ?? 1;
     const max = m.max_value ?? 5;
-    return Array.from({ length: Math.min(max - min + 1, 11) }, (_, i) => min + i);
+    return Array.from({ length: Math.min(max - min + 1, MAX_SCALE_VALUES) }, (_, i) => min + i);
   }
 
   setValue(m: Metric, raw: unknown) {
@@ -173,6 +175,13 @@ export class MetricsComponent implements OnInit {
     const f = this.form();
     if (!fe.validate()) return;
     if (!f.name.trim()) { fe.report('metricName', 'Escribe un nombre para la métrica.'); return; }
+    // El tope solo rige para escalas nuevas o con rango cambiado: una escala guardada antes del límite se puede renombrar (DEU-12)
+    const original = f.id === null ? undefined : this.metrics().find((m) => m.id === f.id);
+    const rangoCambiado = !original || original.type !== 'scale' || original.min_value !== f.min_value || original.max_value !== f.max_value;
+    if (f.type === 'scale' && rangoCambiado && f.min_value !== null && f.max_value !== null && f.max_value - f.min_value + 1 > MAX_SCALE_VALUES) {
+      fe.report('maxValue', `Una escala admite hasta ${MAX_SCALE_VALUES} valores, por ejemplo de 0 a 10. Reduce el rango.`);
+      return;
+    }
     const body: Partial<Metric> = {
       name: f.name, type: f.type, unit: f.unit || null, color: f.color,
       min_value: f.type === 'text' || f.type === 'boolean' ? null : f.min_value,
