@@ -5,6 +5,7 @@ const { isDate, parseRange, HttpError } = require('../util');
 
 const r = Router();
 const TYPES = ['number', 'scale', 'boolean', 'text'];
+const MAX_ORDER_IDS = 200;
 const TYPE_LABELS = { number: 'número', scale: 'escala', boolean: 'sí o no', text: 'texto' };
 
 function validateMetric(body) {
@@ -68,6 +69,18 @@ r.get('/', (req, res) => {
 
 r.post('/', (req, res) => {
   res.status(201).json(metrics.create(req.user.id, validateMetric(req.body)));
+});
+
+// Reordenar de una vez: PUT /api/metrics/order  { ids: [3, 1, 2] } → sort_order = posición (DEU-13).
+// Va antes de /:id. Una sola transacción: si un id no es del usuario → 404 y no cambia nada.
+r.put('/order', (req, res) => {
+  const ids = req.body.ids;
+  if (!Array.isArray(ids) || !ids.length || ids.length > MAX_ORDER_IDS || !ids.every((n) => Number.isInteger(n) && n > 0)) {
+    throw new HttpError(400, 'ids debe ser una lista de ids de métricas');
+  }
+  if (new Set(ids).size !== ids.length) throw new HttpError(400, 'ids no puede repetir métricas');
+  if (!metrics.reorder(req.user.id, ids)) throw new HttpError(404, 'Métrica no encontrada');
+  res.json(metrics.list(req.user.id, { all: true }));
 });
 
 r.put('/:id', (req, res) => {

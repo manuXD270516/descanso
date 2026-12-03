@@ -183,6 +183,7 @@ test('el propietario tampoco ve los datos de B (FR-009)', async () => {
   const bMetric = db.prepare('SELECT id FROM metrics WHERE user_id = ?').get(OTHER_ID);
   await api.put(`/api/metrics/${bMetric.id}/entries/2026-09-06`).send({ value: 3 }).expect(404);
   await api.delete(`/api/metrics/${bMetric.id}/entries/2026-09-06`).expect(404);
+  await api.put('/api/metrics/order').send({ ids: [bMetric.id] }).expect(404);
 });
 
 test('IDOR corregido: B no puede borrar un valor de A conociendo id de métrica y fecha (R2)', async () => {

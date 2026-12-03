@@ -82,6 +82,40 @@ test('sort_order persiste y define el orden (US5-6, FR-020)', async () => {
   assert.deepEqual(after.map((m) => m.id), reversed.map((m) => m.id));
 });
 
+test('PUT /order reordena de una vez: sort_order = posición (DEU-13)', async () => {
+  const before = (await api.get('/api/metrics').expect(200)).body;
+  const ids = [...before].reverse().map((m) => m.id);
+  const { body } = await api.put('/api/metrics/order').send({ ids }).expect(200);
+  assert.deepEqual(body.filter((m) => ids.includes(m.id)).map((m) => [m.id, m.sort_order]), ids.map((id, i) => [id, i]));
+  const after = (await api.get('/api/metrics').expect(200)).body;
+  assert.deepEqual(after.map((m) => m.id), ids);
+});
+
+test('PUT /order con un id inexistente → 404 y no cambia nada: es atómico (DEU-13)', async () => {
+  const before = (await api.get('/api/metrics').expect(200)).body;
+  const ids = [...before].reverse().map((m) => m.id);
+  const res = await api.put('/api/metrics/order').send({ ids: [...ids, 999999] }).expect(404);
+  assert.equal(res.body.error, 'Métrica no encontrada');
+  const after = (await api.get('/api/metrics').expect(200)).body;
+  assert.deepEqual(after.map((m) => [m.id, m.sort_order]), before.map((m) => [m.id, m.sort_order]));
+});
+
+test('PUT /order con ids mal formados o repetidos → 400 (DEU-13)', async () => {
+  const { id } = (await api.get('/api/metrics').expect(200)).body[0];
+  for (const ids of [undefined, [], 'a', [1.5], [-1], ['x'], [id, id]]) {
+    await api.put('/api/metrics/order').send({ ids }).expect(400);
+  }
+});
+
+test('PUT /order con ids de otra persona → 404 y no cambia su orden (DEU-13)', async () => {
+  const mine = (await api.get('/api/metrics').expect(200)).body.map((m) => m.id);
+  const theirs = (await otherApi.get('/api/metrics').expect(200)).body;
+  await api.put('/api/metrics/order').send({ ids: [mine[0], theirs[0].id] }).expect(404);
+  await otherApi.put('/api/metrics/order').send({ ids: [mine[0]] }).expect(404);
+  const after = (await otherApi.get('/api/metrics').expect(200)).body;
+  assert.deepEqual(after.map((m) => [m.id, m.sort_order]), theirs.map((m) => [m.id, m.sort_order]));
+});
+
 test('editar o eliminar una métrica inexistente → 404', async () => {
   let res = await api.put('/api/metrics/9999').send({ name: 'x' }).expect(404);
   assert.equal(res.body.error, 'Métrica no encontrada');
