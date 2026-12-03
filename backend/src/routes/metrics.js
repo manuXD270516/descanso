@@ -7,6 +7,8 @@ const r = Router();
 const TYPES = ['number', 'scale', 'boolean', 'text'];
 // La pantalla pinta una escala como botones y muestra hasta 11 (p. ej. 0 a 10): el límite es el mismo (DEU-12)
 const MAX_SCALE_VALUES = 11;
+const MAX_ORDER_IDS = 200;
+const TYPE_LABELS = { number: 'número', scale: 'escala', boolean: 'sí o no', text: 'texto' };
 
 function validateMetric(body, existing) {
   const name = String(body.name || '').trim();
@@ -55,6 +57,19 @@ function validateValue(metric, raw) {
   }
 }
 
+// Cambiar el tipo no reescribe los valores guardados: solo se permite si todos siguen siendo válidos
+// con el tipo y el rango nuevos (DEU-10). Si no, 409 con la primera fecha que no encaja.
+function assertValuesFit(userId, existing, next) {
+  for (const { date, value } of entries.valuesOf(userId, existing.id)) {
+    try {
+      validateValue(next, value);
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      throw new HttpError(409, `No se puede cambiar el tipo: el valor "${value}" del ${date} no es válido como ${TYPE_LABELS[next.type]} (${e.message}). Borrá o corregí los valores guardados antes de cambiarlo`);
+    }
+  }
+}
+
 r.get('/', (req, res) => {
   res.json(metrics.list(req.user.id, { all: req.query.all === '1' }));
 });
@@ -63,10 +78,24 @@ r.post('/', (req, res) => {
   res.status(201).json(metrics.create(req.user.id, validateMetric(req.body)));
 });
 
+// Reordenar de una vez: PUT /api/metrics/order  { ids: [3, 1, 2] } → sort_order = posición (DEU-13).
+// Va antes de /:id. Una sola transacción: si un id no es del usuario → 404 y no cambia nada.
+r.put('/order', (req, res) => {
+  const ids = req.body.ids;
+  if (!Array.isArray(ids) || !ids.length || ids.length > MAX_ORDER_IDS || !ids.every((n) => Number.isInteger(n) && n > 0)) {
+    throw new HttpError(400, 'ids debe ser una lista de ids de métricas');
+  }
+  if (new Set(ids).size !== ids.length) throw new HttpError(400, 'ids no puede repetir métricas');
+  if (!metrics.reorder(req.user.id, ids)) throw new HttpError(404, 'Métrica no encontrada');
+  res.json(metrics.list(req.user.id, { all: true }));
+});
+
 r.put('/:id', (req, res) => {
   const existing = metrics.get(req.user.id, req.params.id);
   if (!existing) throw new HttpError(404, 'Métrica no encontrada');
-  res.json(metrics.update(req.user.id, existing.id, validateMetric({ ...existing, ...req.body }, existing)));
+  const next = validateMetric({ ...existing, ...req.body }, existing);
+  if (next.type !== existing.type) assertValuesFit(req.user.id, existing, next);
+  res.json(metrics.update(req.user.id, existing.id, next));
 });
 
 r.delete('/:id', (req, res) => {

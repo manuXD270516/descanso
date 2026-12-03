@@ -175,7 +175,10 @@ export class MetricsComponent implements OnInit {
     const f = this.form();
     if (!fe.validate()) return;
     if (!f.name.trim()) { fe.report('metricName', 'Escribe un nombre para la métrica.'); return; }
-    if (f.type === 'scale' && f.min_value !== null && f.max_value !== null && f.max_value - f.min_value + 1 > MAX_SCALE_VALUES) {
+    // El tope solo rige para escalas nuevas o con rango cambiado: una escala guardada antes del límite se puede renombrar (DEU-12)
+    const original = f.id === null ? undefined : this.metrics().find((m) => m.id === f.id);
+    const rangoCambiado = !original || original.type !== 'scale' || original.min_value !== f.min_value || original.max_value !== f.max_value;
+    if (f.type === 'scale' && rangoCambiado && f.min_value !== null && f.max_value !== null && f.max_value - f.min_value + 1 > MAX_SCALE_VALUES) {
       fe.report('maxValue', `Una escala admite hasta ${MAX_SCALE_VALUES} valores, por ejemplo de 0 a 10. Reduce el rango.`);
       return;
     }
@@ -206,12 +209,8 @@ export class MetricsComponent implements OnInit {
     const j = i + dir;
     if (j < 0 || j >= list.length) return;
     [list[i], list[j]] = [list[j], list[i]];
-    this.busy.set(true);
-    let pending = list.length;
-    list.forEach((x, idx) => this.api.updateMetric(x.id, { sort_order: idx }).subscribe({
-      next: () => { if (--pending === 0) { this.busy.set(false); this.reload(); } },
-      error: (e) => { this.busy.set(false); this.fail(e); },
-    }));
+    // Un solo pedido atómico: si falla, el orden anterior queda intacto
+    this.run(this.api.reorderMetrics(list.map((x) => x.id)));
   }
 
   private run(obs: Observable<unknown>, after?: () => void) {

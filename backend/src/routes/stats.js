@@ -12,12 +12,15 @@ r.get('/', (req, res) => {
 
   const days = {};
   const day = (d) => (days[d] ||= { date: d, sleep_min: 0, nap_min: 0, naps: 0, bedtime: null, wake_time: null });
+  // Todas las noches de cada fecha, para la hora media (DEU-14): `bedtime`/`wake_time` del día es solo la última
+  const timesByDate = {};
 
   for (const s of sleep) {
     const d = day(s.date);
     d.sleep_min += durationMinutes(s.bedtime, s.wake_time);
     d.bedtime = s.bedtime;
     d.wake_time = s.wake_time;
+    (timesByDate[s.date] ||= []).push(s);
   }
   for (const n of naps) {
     const d = day(n.date);
@@ -34,6 +37,7 @@ r.get('/', (req, res) => {
     const m = iso.match(/T(\d{2}):(\d{2})/);
     return m ? Number(m[1]) * 60 + Number(m[2]) : null;
   };
+  const nightTimes = nights.flatMap((d) => timesByDate[d.date]);
   res.json({
     days: list,
     summary: {
@@ -41,8 +45,8 @@ r.get('/', (req, res) => {
       avg_sleep_min: avg(nights, 'sleep_min'),
       avg_nap_min: avg(list.filter((d) => d.naps > 0), 'nap_min'),
       total_naps: naps.length,
-      avg_bedtime_min: circularAvg(nights.map((d) => minutesOfDay(d.bedtime)).filter((v) => v !== null)),
-      avg_wake_min: circularAvg(nights.map((d) => minutesOfDay(d.wake_time)).filter((v) => v !== null)),
+      avg_bedtime_min: circularAvg(nightTimes.map((s) => minutesOfDay(s.bedtime)).filter((v) => v !== null)),
+      avg_wake_min: circularAvg(nightTimes.map((s) => minutesOfDay(s.wake_time)).filter((v) => v !== null)),
     },
   });
 });

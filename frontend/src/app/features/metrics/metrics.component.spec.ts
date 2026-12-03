@@ -138,15 +138,13 @@ describe('MetricsComponent', () => {
     load([metric({})]);
   });
 
-  it('bajar la primera métrica reescribe sort_order de todas las activas (US5-6, FR-020)', () => {
+  it('bajar la primera métrica manda un solo pedido de orden con las activas (US5-6, FR-020, DEU-13)', () => {
     load([metric({ id: 1, sort_order: 0 }), metric({ id: 2, name: 'Energía', sort_order: 1 })]);
     (el.querySelectorAll('button[aria-label="Bajar"]')[0] as HTMLButtonElement).click();
-    const r2 = http.expectOne('/api/metrics/2');
-    const r1 = http.expectOne('/api/metrics/1');
-    expect(r2.request.body).toEqual({ sort_order: 0 });
-    expect(r1.request.body).toEqual({ sort_order: 1 });
-    r2.flush({});
-    r1.flush({});
+    const r = http.expectOne('/api/metrics/order');
+    expect(r.request.method).toBe('PUT');
+    expect(r.request.body).toEqual({ ids: [2, 1] });
+    r.flush([]);
     load([metric({ id: 2, name: 'Energía', sort_order: 0 }), metric({ id: 1, sort_order: 1 })]);
   });
 
@@ -175,6 +173,47 @@ describe('MetricsComponent', () => {
     await fixture.whenStable();
     button('Crear métrica').click();
     http.expectOne((r) => r.method === 'POST' && r.url === '/api/metrics');
+  });
+
+  it('una escala guardada de 0 a 20 se renombra sin tope: envía el PUT (DEU-12)', async () => {
+    const vieja = metric({ id: 7, name: 'Heredada', min_value: 0, max_value: 20 });
+    load([vieja]);
+    const comp = fixture.componentInstance;
+    comp.editMetric(vieja);
+    comp.patch('name', 'Heredada 2');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    button('Guardar cambios').click();
+    fixture.detectChanges();
+    const r = http.expectOne((x) => x.method === 'PUT' && x.url === '/api/metrics/7');
+    expect(r.request.body.name).toBe('Heredada 2');
+    expect(el.querySelector('.field-error')).toBeNull();
+    r.flush(metric({ ...vieja, name: 'Heredada 2' }));
+    http.expectOne((x) => x.url === '/api/metrics' && x.method === 'GET').flush([]);
+    http.expectOne((x) => x.url === '/api/metrics/entries').flush([]);
+  });
+
+  it('cambiar el rango de una escala guardada a otro de más de 11 valores avisa y no envía (DEU-12)', async () => {
+    const vieja = metric({ id: 7, name: 'Heredada', min_value: 0, max_value: 20 });
+    load([vieja]);
+    const comp = fixture.componentInstance;
+    comp.editMetric(vieja);
+    comp.patch('max_value', 30);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    button('Guardar cambios').click();
+    fixture.detectChanges();
+    expect(el.querySelector('.field-error')!.textContent).toContain('hasta 11 valores');
+    http.expectNone((x) => x.method === 'PUT');
+  });
+
+  it('si el pedido de orden falla, muestra el error y no recarga (DEU-13)', () => {
+    load([metric({ id: 1, sort_order: 0 }), metric({ id: 2, name: 'Energía', sort_order: 1 })]);
+    (el.querySelectorAll('button[aria-label="Bajar"]')[0] as HTMLButtonElement).click();
+    http.expectOne('/api/metrics/order').flush({ error: 'Métrica no encontrada' }, { status: 404, statusText: 'Not Found' });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.error()).toBe('Métrica no encontrada');
+    expect(fixture.componentInstance.busy()).toBeFalse();
   });
 
   it('"Crear métrica" sin nombre no envía y marca el campo; con nombre sí (US5-2, FR-021)', async () => {

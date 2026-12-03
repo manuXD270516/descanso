@@ -126,6 +126,10 @@ export class ApiService {
   updateMetric(id: number, body: Partial<Metric>): Observable<Metric> {
     return this.http.put<Metric>(`${this.base}/metrics/${id}`, body);
   }
+  /** Reordena las métricas de una vez (atómico): la posición de cada id pasa a ser su orden. */
+  reorderMetrics(ids: number[]): Observable<Metric[]> {
+    return this.http.put<Metric[]>(`${this.base}/metrics/order`, { ids });
+  }
   deleteMetric(id: number): Observable<void> {
     return this.http.delete<void>(`${this.base}/metrics/${id}`);
   }

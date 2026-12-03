@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { api, db } = require('./helpers');
+const { api, db, otherApi } = require('./helpers');
 
 // Los tests de este archivo comparten la tabla de métricas y se ejecutan en orden.
 
@@ -102,9 +102,91 @@ test('una escala guardada antes del límite se puede archivar y renombrar sin ca
   await api.put(`/api/metrics/${id}`).send({ max_value: 8 }).expect(200);
 });
 
+test('PUT /order reordena de una vez: sort_order = posición (DEU-13)', async () => {
+  const before = (await api.get('/api/metrics').expect(200)).body;
+  const ids = [...before].reverse().map((m) => m.id);
+  const { body } = await api.put('/api/metrics/order').send({ ids }).expect(200);
+  assert.deepEqual(body.filter((m) => ids.includes(m.id)).map((m) => [m.id, m.sort_order]), ids.map((id, i) => [id, i]));
+  const after = (await api.get('/api/metrics').expect(200)).body;
+  assert.deepEqual(after.map((m) => m.id), ids);
+});
+
+test('PUT /order con un id inexistente → 404 y no cambia nada: es atómico (DEU-13)', async () => {
+  const before = (await api.get('/api/metrics').expect(200)).body;
+  const ids = [...before].reverse().map((m) => m.id);
+  const res = await api.put('/api/metrics/order').send({ ids: [...ids, 999999] }).expect(404);
+  assert.equal(res.body.error, 'Métrica no encontrada');
+  const after = (await api.get('/api/metrics').expect(200)).body;
+  assert.deepEqual(after.map((m) => [m.id, m.sort_order]), before.map((m) => [m.id, m.sort_order]));
+});
+
+test('PUT /order con ids mal formados o repetidos → 400 (DEU-13)', async () => {
+  const { id } = (await api.get('/api/metrics').expect(200)).body[0];
+  for (const ids of [undefined, [], 'a', [1.5], [-1], ['x'], [id, id]]) {
+    await api.put('/api/metrics/order').send({ ids }).expect(400);
+  }
+});
+
+test('PUT /order con ids de otra persona → 404 y no cambia su orden (DEU-13)', async () => {
+  const mine = (await api.get('/api/metrics').expect(200)).body.map((m) => m.id);
+  const theirs = (await otherApi.get('/api/metrics').expect(200)).body;
+  await api.put('/api/metrics/order').send({ ids: [mine[0], theirs[0].id] }).expect(404);
+  await otherApi.put('/api/metrics/order').send({ ids: [mine[0]] }).expect(404);
+  const after = (await otherApi.get('/api/metrics').expect(200)).body;
+  assert.deepEqual(after.map((m) => [m.id, m.sort_order]), theirs.map((m) => [m.id, m.sort_order]));
+});
+
 test('editar o eliminar una métrica inexistente → 404', async () => {
   let res = await api.put('/api/metrics/9999').send({ name: 'x' }).expect(404);
   assert.equal(res.body.error, 'Métrica no encontrada');
   res = await api.delete('/api/metrics/9999').expect(404);
   assert.equal(res.body.error, 'Métrica no encontrada');
+});
+
+test('cambiar el tipo con valores incompatibles → 409 y la métrica no cambia (DEU-10)', async () => {
+  const { body: m } = await api.post('/api/metrics').send({ name: 'Notas', type: 'text' }).expect(201);
+  await api.put(`/api/metrics/${m.id}/entries/2026-09-01`).send({ value: 'dormí bien' }).expect(200);
+
+  const res = await api.put(`/api/metrics/${m.id}`).send({ type: 'number' }).expect(409);
+  assert.match(res.body.error, /No se puede cambiar el tipo: el valor "dormí bien" del 2026-09-01 no es válido como número/);
+
+  const after = (await api.get('/api/metrics').query({ all: '1' }).expect(200)).body.find((x) => x.id === m.id);
+  assert.equal(after.type, 'text');
+  const kept = (await api.get('/api/metrics/entries').query({ from: '2026-09-01', to: '2026-09-01' }).expect(200)).body;
+  assert.ok(kept.some((e) => e.metric_id === m.id && e.value === 'dormí bien'));
+});
+
+test('cambiar el tipo con valores compatibles → 200 (DEU-10)', async () => {
+  const { body: m } = await api.post('/api/metrics').send({ name: 'Conteo', type: 'number' }).expect(201);
+  await api.put(`/api/metrics/${m.id}/entries/2026-09-01`).send({ value: 3 }).expect(200);
+  await api.put(`/api/metrics/${m.id}/entries/2026-09-02`).send({ value: 5 }).expect(200);
+
+  // número → escala 1..5: los valores caben
+  let res = await api.put(`/api/metrics/${m.id}`).send({ type: 'scale', min_value: 1, max_value: 5 }).expect(200);
+  assert.equal(res.body.type, 'scale');
+  // cualquier tipo → texto: siempre cabe
+  res = await api.put(`/api/metrics/${m.id}`).send({ type: 'text' }).expect(200);
+  assert.equal(res.body.type, 'text');
+});
+
+test('cambiar el tipo a una escala cuyo rango deja fuera un valor guardado → 409 (DEU-10)', async () => {
+  const { body: m } = await api.post('/api/metrics').send({ name: 'Cafés extra', type: 'number' }).expect(201);
+  await api.put(`/api/metrics/${m.id}/entries/2026-09-01`).send({ value: 9 }).expect(200);
+  const res = await api.put(`/api/metrics/${m.id}`).send({ type: 'scale', min_value: 1, max_value: 5 }).expect(409);
+  assert.match(res.body.error, /Máximo 5/);
+});
+
+test('cambiar el tipo de una métrica sin valores, o sin cambiar el tipo, no se bloquea (DEU-10)', async () => {
+  const { body: m } = await api.post('/api/metrics').send({ name: 'Vacía', type: 'text' }).expect(201);
+  await api.put(`/api/metrics/${m.id}`).send({ type: 'boolean' }).expect(200);
+  await api.put(`/api/metrics/${m.id}/entries/2026-09-01`).send({ value: 1 }).expect(200);
+  await api.put(`/api/metrics/${m.id}`).send({ name: 'Vacía 2' }).expect(200);
+});
+
+test('cambiar el tipo de una métrica ajena → 404 aunque tenga valores incompatibles (DEU-10)', async () => {
+  const { body: m } = await otherApi.post('/api/metrics').send({ name: 'Ajena', type: 'text' }).expect(201);
+  await otherApi.put(`/api/metrics/${m.id}/entries/2026-09-01`).send({ value: 'hola' }).expect(200);
+  await api.put(`/api/metrics/${m.id}`).send({ type: 'number' }).expect(404);
+  const still = (await otherApi.get('/api/metrics').expect(200)).body.find((x) => x.id === m.id);
+  assert.equal(still.type, 'text');
 });
