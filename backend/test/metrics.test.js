@@ -183,6 +183,26 @@ test('cambiar el tipo de una métrica sin valores, o sin cambiar el tipo, no se 
   await api.put(`/api/metrics/${m.id}`).send({ name: 'Vacía 2' }).expect(200);
 });
 
+test('achicar el rango de una escala que deja fuera un valor guardado → 409 y el rango no cambia (DEU-16)', async () => {
+  const { body: m } = await api.post('/api/metrics').send({ name: 'Energía', type: 'scale', min_value: 1, max_value: 10 }).expect(201);
+  await api.put(`/api/metrics/${m.id}/entries/2026-09-01`).send({ value: 8 }).expect(200);
+
+  const res = await api.put(`/api/metrics/${m.id}`).send({ max_value: 5 }).expect(409);
+  assert.match(res.body.error, /No se puede cambiar el rango: el valor "8" del 2026-09-01 no es válido como escala \(Máximo 5\)/);
+  const after = (await api.get('/api/metrics').expect(200)).body.find((x) => x.id === m.id);
+  assert.equal(after.max_value, 10);
+
+  // un rango que todavía incluye los valores guardados se acepta
+  await api.put(`/api/metrics/${m.id}`).send({ max_value: 8 }).expect(200);
+});
+
+test('subir el mínimo de un número por encima de un valor guardado → 409 (DEU-16)', async () => {
+  const { body: m } = await api.post('/api/metrics').send({ name: 'Pasos', type: 'number', min_value: 0 }).expect(201);
+  await api.put(`/api/metrics/${m.id}/entries/2026-09-01`).send({ value: 3 }).expect(200);
+  const res = await api.put(`/api/metrics/${m.id}`).send({ min_value: 5 }).expect(409);
+  assert.match(res.body.error, /No se puede cambiar el rango: .*Mínimo 5/);
+});
+
 test('cambiar el tipo de una métrica ajena → 404 aunque tenga valores incompatibles (DEU-10)', async () => {
   const { body: m } = await otherApi.post('/api/metrics').send({ name: 'Ajena', type: 'text' }).expect(201);
   await otherApi.put(`/api/metrics/${m.id}/entries/2026-09-01`).send({ value: 'hola' }).expect(200);

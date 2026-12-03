@@ -9,8 +9,8 @@ Primera auditoría. Junta la deuda registrada en `specs/*/research.md` (001, 002
 un id estable `DEU-NN`: las auditorías siguientes lo conservan y anotan la resolución en lugar de
 borrarlo.
 
-**Resumen:** 8 puntos vigentes (1 P0, 5 P1, 1 P2 y 1 P3), 28 resueltos y 10 obsoletos o aceptados
-por el owner. Se resolvieron DEU-07, DEU-08, DEU-10, DEU-11, DEU-12, DEU-13 y DEU-14 (ver la sección 3). No hay ningún `TODO`, `FIXME`, `HACK` ni `XXX` en `backend/src`, `frontend/src`,
+**Resumen:** 8 puntos vigentes (1 P0, 5 P1, 1 P2 y 1 P3), 29 resueltos y 10 obsoletos o aceptados
+por el owner. Se resolvieron DEU-07, DEU-08, DEU-10, DEU-11, DEU-12, DEU-13, DEU-14 y DEU-16 (ver la sección 3). No hay ningún `TODO`, `FIXME`, `HACK` ni `XXX` en `backend/src`, `frontend/src`,
 `e2e/`, `scripts/` ni `.github/`. Hay dos hallazgos nuevos de esta auditoría (DEU-04 y DEU-08).
 
 ## 1. Deuda vigente, priorizada
@@ -138,6 +138,7 @@ Rama `fix/deu-06-iso-con-desfase`.
 | DEU-12 Escala de más de 11 valores truncada sin aviso | Resuelto | #107: el servidor limita la escala a 11 valores y el formulario avisa en el campo Máximo |
 | DEU-13 Reordenar métricas sin transacción | Resuelto | #106: `PUT /api/metrics/order` atómico, usado por `metrics.component.ts` |
 | DEU-14 Hora media de `/api/stats` con una sola noche por fecha | Resuelto | #105: la media considera todas las noches de cada fecha |
+| DEU-16 Achicar el rango de una métrica sin revalidar sus valores (hallado al revisar #104; puntaje 11, P2: I2 S0 P2 E1 R1 B0) | Resuelto | `PUT /api/metrics/:id` revalida los valores guardados también cuando cambia `min_value` o `max_value`, y responde 409 si alguno queda fuera |
 
 ## 4. Obsoletos o aceptados por el owner
 
