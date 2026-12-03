@@ -70,3 +70,15 @@ test('la hora media usa la hora local escrita en el ISO, no la hora UTC (FR-014)
   assert.equal(summary.avg_bedtime_min, 22 * 60);
   assert.equal(summary.avg_wake_min, 6 * 60);
 });
+
+test('dos noches en la misma fecha: la hora media considera las dos, no solo la última (DEU-14)', async () => {
+  await night('2026-09-02', '2026-09-02T01:00', '2026-09-02T05:00');
+  await night('2026-09-02', '2026-09-02T22:00', '2026-09-03T06:00');
+  const { summary, days } = await stats();
+  assert.equal(days.length, 1);
+  assert.equal(days[0].sleep_min, 720);
+  assert.equal(summary.nights, 1);
+  // 01:00 y 22:00 → 23:30; 05:00 y 06:00 → 05:30 (antes: solo una de las dos horas)
+  assert.equal(summary.avg_bedtime_min, 23 * 60 + 30);
+  assert.equal(summary.avg_wake_min, 5 * 60 + 30);
+});

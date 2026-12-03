@@ -6,6 +6,7 @@ const { isDate, parseRange, HttpError } = require('../util');
 const r = Router();
 const TYPES = ['number', 'scale', 'boolean', 'text'];
 const MAX_ORDER_IDS = 200;
+const TYPE_LABELS = { number: 'número', scale: 'escala', boolean: 'sí o no', text: 'texto' };
 
 function validateMetric(body) {
   const name = String(body.name || '').trim();
@@ -49,6 +50,19 @@ function validateValue(metric, raw) {
   }
 }
 
+// Cambiar el tipo no reescribe los valores guardados: solo se permite si todos siguen siendo válidos
+// con el tipo y el rango nuevos (DEU-10). Si no, 409 con la primera fecha que no encaja.
+function assertValuesFit(userId, existing, next) {
+  for (const { date, value } of entries.valuesOf(userId, existing.id)) {
+    try {
+      validateValue(next, value);
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      throw new HttpError(409, `No se puede cambiar el tipo: el valor "${value}" del ${date} no es válido como ${TYPE_LABELS[next.type]} (${e.message}). Borrá o corregí los valores guardados antes de cambiarlo`);
+    }
+  }
+}
+
 r.get('/', (req, res) => {
   res.json(metrics.list(req.user.id, { all: req.query.all === '1' }));
 });
@@ -72,7 +86,9 @@ r.put('/order', (req, res) => {
 r.put('/:id', (req, res) => {
   const existing = metrics.get(req.user.id, req.params.id);
   if (!existing) throw new HttpError(404, 'Métrica no encontrada');
-  res.json(metrics.update(req.user.id, existing.id, validateMetric({ ...existing, ...req.body })));
+  const next = validateMetric({ ...existing, ...req.body });
+  if (next.type !== existing.type) assertValuesFit(req.user.id, existing, next);
+  res.json(metrics.update(req.user.id, existing.id, next));
 });
 
 r.delete('/:id', (req, res) => {

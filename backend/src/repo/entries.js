@@ -29,4 +29,9 @@ const remove = (userId, metricId, date) =>
   db.prepare('DELETE FROM metric_entries WHERE metric_id = (SELECT id FROM metrics WHERE user_id = ? AND id = ?) AND date = ?')
     .run(requireUser(userId), metricId, date).changes;
 
-module.exports = { list, get, upsert, remove };
+/** Valores guardados de una métrica propia (para revalidarlos al cambiar su tipo). */
+const valuesOf = (userId, metricId) =>
+  db.prepare('SELECT e.date, e.value FROM metric_entries e JOIN metrics m ON m.id = e.metric_id WHERE m.user_id = ? AND e.metric_id = ? ORDER BY e.date')
+    .all(requireUser(userId), metricId);
+
+module.exports = { list, get, upsert, remove, valuesOf };
